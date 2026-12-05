@@ -1,0 +1,38 @@
+name: Dependabot auto-merge
+
+# Queues GitHub's auto-merge on Dependabot's gem updates, so they merge once
+# the checks required by the "Protect main" ruleset pass. Major versions and
+# GitHub Actions updates (which can change the Release workflow) are left
+# for review. Never checks out or runs the PR's code.
+on: pull_request
+
+permissions:
+  contents: read
+
+jobs:
+  automerge:
+    if: >-
+      github.event.pull_request.user.login == 'dependabot[bot]' &&
+      startsWith(github.event.pull_request.head.ref, 'dependabot/bundler/')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      pull-requests: write
+    steps:
+      - name: Queue the merge unless it updates a major version
+        run: |
+          # Dependabot lists each dependency's update type in its commit messages.
+          # Fetched first so an API error fails the job instead of passing the check.
+          messages=$(gh api "repos/$REPO/pulls/$PR_NUMBER/commits" --jq '.[].commit.message')
+          if grep -q 'update-type: version-update:semver-major' <<<"$messages"; then
+            echo "Includes a major version update; leaving it for review."
+            exit 0
+          fi
+          # --match-head-commit: don't merge if Dependabot pushed a newer commit
+          gh pr merge --auto --merge --match-head-commit "$HEAD_SHA" "$PR_URL"
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          REPO: ${{ github.repository }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          PR_URL: ${{ github.event.pull_request.html_url }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
